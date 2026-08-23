@@ -11,8 +11,25 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 
-# Build. VITE_API_BASE_URL is empty by default → the app calls relative "/api",
-# which Caddy proxies to the backend on the same origin.
+# Vite inlines import.meta.env.VITE_* at BUILD time, so anything configurable
+# has to arrive as a build arg — a runtime `environment:` entry is far too late.
+# docker-compose passes these under `caddy.build.args`.
+#
+#   VITE_API_BASE_URL          empty → the app calls relative "/api", which Caddy
+#                              proxies to the backend on the same origin.
+#   VITE_DESKTOP_DOWNLOAD_ENABLED
+#                              "false" hides every desktop-download entry point.
+#                              Keep it false until the repo is public AND a `v*`
+#                              tag has published a Release — before that the
+#                              installer URLs 404 and the buttons are dead.
+#   VITE_DESKTOP_REPO          owner/repo to build the release URLs from.
+ARG VITE_API_BASE_URL=""
+ARG VITE_DESKTOP_DOWNLOAD_ENABLED="false"
+ARG VITE_DESKTOP_REPO=""
+ENV VITE_API_BASE_URL=$VITE_API_BASE_URL \
+    VITE_DESKTOP_DOWNLOAD_ENABLED=$VITE_DESKTOP_DOWNLOAD_ENABLED \
+    VITE_DESKTOP_REPO=$VITE_DESKTOP_REPO
+
 COPY . .
 RUN npm run build
 

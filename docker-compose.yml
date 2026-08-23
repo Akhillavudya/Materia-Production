@@ -87,7 +87,15 @@ services:
       redis: { condition: service_healthy }
 
   caddy:
-    build: ./frontend
+    build:
+      context: ./frontend
+      # Vite bakes VITE_* into the bundle at BUILD time, so these are build args,
+      # not `environment:` — setting them at runtime would have no effect.
+      # Changing any of them requires `docker compose build caddy` (or
+      # `up -d --build caddy`); a plain restart reuses the old bundle.
+      args:
+        VITE_DESKTOP_DOWNLOAD_ENABLED: ${VITE_DESKTOP_DOWNLOAD_ENABLED:-false}
+        VITE_DESKTOP_REPO: ${VITE_DESKTOP_REPO:-}
     restart: unless-stopped
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:-:80}         # domain for HTTPS, or :80 locally
