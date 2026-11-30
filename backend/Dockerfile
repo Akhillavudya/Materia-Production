@@ -55,9 +55,20 @@ COPY requirements.txt .
 # Oracle A1). The PyTorch CPU wheel index has NO aarch64 wheels, so:
 #   • amd64 → that CPU index (keeps torch off the ~2.5 GB NVIDIA CUDA libs).
 #   • arm64 → the default PyPI index (its linux-aarch64 torch wheels are CPU-only anyway).
+#
+# TORCH_INDEX overrides both for a CUDA build on a GPU workstation, e.g.
+#   docker build --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu130 ...
+# Leave it EMPTY for the Oracle ARM deploy — that host has no GPU and the CUDA
+# wheels are ~2.5 GB of dead weight there.
+ARG TORCH_INDEX=""
 RUN pip install --upgrade pip \
     && ARCH="$(uname -m)" \
-    && if [ "$ARCH" = "x86_64" ] || [ "$ARCH" = "amd64" ]; then \
+    && if [ -n "$TORCH_INDEX" ]; then \
+         echo "[torch] $ARCH → explicit index $TORCH_INDEX"; \
+         pip install --retries 5 --timeout 120 \
+           --index-url "$TORCH_INDEX" \
+           torch torchvision torchaudio; \
+       elif [ "$ARCH" = "x86_64" ] || [ "$ARCH" = "amd64" ]; then \
          echo "[torch] $ARCH → PyTorch CPU wheel index"; \
          pip install --retries 5 --timeout 120 \
            --index-url https://download.pytorch.org/whl/cpu \
@@ -75,7 +86,11 @@ COPY . .
 RUN chmod +x docker-entrypoint.sh
 
 # Run as a non-root user (least privilege).
-RUN useradd --create-home --uid 10001 appuser \
+# app/storage is .dockerignore'd, so it must be created here: docker seeds a fresh
+# named volume from the image path, and if that path is missing the daemon creates
+# the mountpoint as root — appuser then cannot mkdir runs/ and every tool 500s.
+RUN mkdir -p /app/app/storage/runs \
+    && useradd --create-home --uid 10001 appuser \
     && chown -R appuser:appuser /app
 USER appuser
 

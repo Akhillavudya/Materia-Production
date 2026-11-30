@@ -64,8 +64,10 @@ services:
     command: celery -A app.jobs.worker:celery_app worker --loglevel=info --concurrency=1
     # The image's default HTTP healthcheck doesn't apply to a Celery worker (no web
     # server). Use Celery's own ping instead so the worker reports real health.
+    # CMD-SHELL (not exec CMD) so $HOSTNAME expands to the real node name; grep pong
+    # avoids depending on an exact -d destination match.
     healthcheck:
-      test: ["CMD", "celery", "-A", "app.jobs.worker:celery_app", "inspect", "ping", "-d", "celery@$$HOSTNAME"]
+      test: ["CMD-SHELL", "celery -A app.jobs.worker:celery_app inspect ping | grep -q pong"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -73,10 +75,16 @@ services:
     environment:
       ENV: production
       ENABLE_HEAVY_TOOLS: "true"                  # worker runs the ML-potential jobs
+      # Cap the ML-potential CPU threads. torch otherwise takes one thread per core,
+      # which thrashes on small cells and starves anything else sharing the machine.
+      MATERIA_TORCH_THREADS: ${MATERIA_TORCH_THREADS:-4}
+      OMP_NUM_THREADS: ${MATERIA_TORCH_THREADS:-4}   # same cap for numpy/scipy/ATAT
       DATABASE_URL: postgresql://materia:${POSTGRES_PASSWORD}@postgres:5432/materia
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY}
       FIELD_ENCRYPTION_KEY: ${FIELD_ENCRYPTION_KEY:?set FIELD_ENCRYPTION_KEY}
+      SIGNUP_MODE: ${SIGNUP_MODE:-invite}         # shared config validator runs here too
+      INVITE_CODES: ${INVITE_CODES:-}             # must match api or the worker refuses to boot
       PRE_TRAINED_MODELS_DIR: /models
     volumes:
       - ./pre_trained_models:/models:ro
